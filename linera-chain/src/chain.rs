@@ -1385,7 +1385,11 @@ where
             for index in indices {
                 if index == current_expected_index {
                     updated_streams.insert(stream_id.clone());
-                    current_expected_index = index.saturating_add(1);
+                    current_expected_index = index.checked_add(1).ok_or_else(|| {
+                        ChainError::CorruptedChainState(
+                            "Event stream index overflow: index u32::MAX would wrap".into(),
+                        )
+                    })?;
                 }
             }
             if current_expected_index != 0 {
