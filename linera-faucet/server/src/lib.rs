@@ -724,16 +724,35 @@ where
     }
 
     // Collects requests from the queue; validates and filters them.
+    //
+    // Daily claims are deduplicated per owner within a single batch: if two concurrent
+    // `daily_claim` calls from the same owner both pass the early check in `do_daily_claim`
+    // and are enqueued before the batch processor runs, only the first one is kept.
+    // The duplicate is rejected immediately, avoiding a TOCTOU window where both could
+    // pass `validate_request` (which reads `last_daily_claim_period` before the first
+    // claim is stored) and both get executed in the same block.
     async fn get_request_batch(&self) -> Vec<PendingRequest> {
         let mut batch_requests = Vec::new();
         let mut requests = self.pending_requests.lock().await;
+        let mut batched_daily_owners = std::collections::HashSet::new();
         while batch_requests.len() < self.config.max_batch_size {
             let Some(request) = requests.pop_front() else {
                 break;
             };
 
+            // Deduplicate: reject a second daily claim from the same owner within this batch.
+            if request.is_daily() && batched_daily_owners.contains(&request.owner) {
+                request.send_err(Error::new(
+                    "You have already claimed tokens for this period",
+                ));
+                continue;
+            }
+
             match self.validate_request(&request).await {
                 Ok(()) => {
+                    if request.is_daily() {
+                        batched_daily_owners.insert(request.owner);
+                    }
                     batch_requests.push(request);
                 }
                 Err(err) => {
