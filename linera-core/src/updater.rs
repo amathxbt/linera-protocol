@@ -277,12 +277,11 @@ where
                     self.remote_node
                         .check_blobs_not_found(certificate, &blob_ids)?;
                     // The certificate is confirmed, so the blobs must be in storage.
-                    let maybe_blobs = self
+                    let blobs = self
                         .client
                         .local_node
                         .read_blobs_from_storage(&blob_ids)
                         .await?;
-                    let blobs = maybe_blobs.ok_or(NodeError::BlobsNotFound(blob_ids))?;
                     self.remote_node.node.upload_blobs(blobs).await?;
                     sent_blobs = true;
                 }
