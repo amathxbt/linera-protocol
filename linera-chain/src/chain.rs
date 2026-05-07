@@ -1221,13 +1221,22 @@ where
         heights: impl IntoIterator<Item = BlockHeight>,
     ) -> Result<Vec<CryptoHash>, ChainError> {
         let heights = heights.into_iter().collect::<Vec<_>>();
-        Ok(self
-            .block_hashes
-            .multi_get(&heights)
-            .await?
-            .into_iter()
-            .flatten()
-            .collect())
+        let results = self.block_hashes.multi_get(&heights).await?;
+        let mut hashes = Vec::with_capacity(heights.len());
+        let mut missing = Vec::new();
+        for (height, maybe_hash) in heights.iter().zip(results) {
+            match maybe_hash {
+                Some(hash) => hashes.push(hash),
+                None => missing.push(*height),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(ChainError::CorruptedChainState(format!(
+                "Missing block hashes for heights: {:?}",
+                missing
+            )));
+        }
+        Ok(hashes)
     }
 
     /// Resets the chain manager for the next block height.
