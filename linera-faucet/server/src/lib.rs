@@ -367,9 +367,18 @@ where
             .unwrap_or(0);
 
         // Next available at start of the next period.
-        Ok(Some(Timestamp::from(
-            initial_micros + (last_period + 1) * DAILY_PERIOD_MICROS,
-        )))
+        // Use checked arithmetic: `last_period` and `DAILY_PERIOD_MICROS` are u64, so
+        // unchecked addition/multiplication would wrap silently in release builds.
+        let next_period = last_period
+            .checked_add(1)
+            .ok_or_else(|| Error::new("Arithmetic overflow in daily claim period counter"))?;
+        let period_offset = next_period
+            .checked_mul(DAILY_PERIOD_MICROS)
+            .ok_or_else(|| Error::new("Arithmetic overflow computing daily claim period offset"))?;
+        let next_timestamp = initial_micros
+            .checked_add(period_offset)
+            .ok_or_else(|| Error::new("Arithmetic overflow computing next daily claim timestamp"))?;
+        Ok(Some(Timestamp::from(next_timestamp)))
     }
 }
 
