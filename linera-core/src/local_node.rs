@@ -177,12 +177,28 @@ where
     }
 
     /// Reads blobs from storage.
+    ///
+    /// Unlike the previous implementation which collapsed all missing blobs into a generic
+    /// `Ok(None)`, this function returns `Err(BlobsNotFound)` listing precisely which blob
+    /// IDs are absent so that callers can report accurate diagnostic information.
     pub async fn read_blobs_from_storage(
         &self,
         blob_ids: &[BlobId],
-    ) -> Result<Option<Vec<Arc<Blob>>>, LocalNodeError> {
+    ) -> Result<Vec<Arc<Blob>>, LocalNodeError> {
         let storage = self.storage_client();
-        Ok(storage.read_blobs(blob_ids).await?.into_iter().collect())
+        let results = storage.read_blobs(blob_ids).await?;
+        let mut blobs = Vec::with_capacity(blob_ids.len());
+        let mut missing = Vec::new();
+        for (blob_id, maybe_blob) in blob_ids.iter().zip(results) {
+            match maybe_blob {
+                Some(blob) => blobs.push(blob),
+                None => missing.push(*blob_id),
+            }
+        }
+        if !missing.is_empty() {
+            return Err(LocalNodeError::BlobsNotFound(missing));
+        }
+        Ok(blobs)
     }
 
     /// Reads blob states from storage.
